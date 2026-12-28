@@ -75,7 +75,65 @@ class MainActivity : Activity() {
                 return true
             }
         }
+        if (e.action == MotionEvent.ACTION_UP) {
+            val bajada = e.y - inicioY
+            if (bajada > dp(120) && bajada > 2 * Math.abs(e.x - inicioX) && !pantalla.canScrollVertically(-1)) {
+                e.action = MotionEvent.ACTION_CANCEL
+                super.dispatchTouchEvent(e)
+                panelTactil()
+                return true
+            }
+        }
         return super.dispatchTouchEvent(e)
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun panelTactil() {
+        val dialogo = android.app.Dialog(this, android.R.style.Theme_Material_NoActionBar)
+        var x = 0f
+        var y = 0f
+        var movido = false
+        var ultimo = 0L
+        val zona = TextView(this).apply {
+            text = "Desliza para moverte\nToca para OK"
+            textSize = 18f
+            gravity = Gravity.CENTER
+            setTextColor(Color.parseColor("#9AA5B8"))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#2B3648"))
+                cornerRadius = dp(24).toFloat()
+            }
+        }
+        zona.setOnTouchListener { v, e ->
+            when (e.action) {
+                MotionEvent.ACTION_DOWN -> { x = e.x; y = e.y; movido = false }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = e.x - x
+                    val dy = e.y - y
+                    if (maxOf(Math.abs(dx), Math.abs(dy)) > dp(45) && e.eventTime - ultimo > 90) {
+                        flecha(if (Math.abs(dx) > Math.abs(dy)) { if (dx > 0) 0x4F else 0x50 }
+                            else { if (dy > 0) 0x51 else 0x52 }, v)
+                        x = e.x; y = e.y; movido = true; ultimo = e.eventTime
+                    }
+                }
+                MotionEvent.ACTION_UP -> if (!movido) flecha(0x28, v)
+            }
+            true
+        }
+        val raiz = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#141A24"))
+            setPadding(dp(16), dp(32), dp(16), dp(16))
+        }
+        raiz.addView(zona, LinearLayout.LayoutParams(-1, 0, 1f))
+        raiz.addView(fila(media("Atrás", 0x224), media("Inicio", 0x223), boton("Cerrar") { dialogo.dismiss() }))
+        dialogo.setContentView(raiz)
+        dialogo.show()
+    }
+
+    private fun flecha(codigo: Int, v: View) {
+        v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        enviar(1, ByteArray(8).also { it[2] = codigo.toByte() })
     }
 
     private fun limpiar(t: String) = java.text.Normalizer.normalize(t.lowercase(), java.text.Normalizer.Form.NFD)

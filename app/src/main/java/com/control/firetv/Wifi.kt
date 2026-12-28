@@ -155,7 +155,7 @@ class Emparejamiento(ip: String) {
     }
 }
 
-class ControlWifi(ip: String, esperada: String, alCerrar: (ControlWifi) -> Unit) {
+class ControlWifi(ip: String, esperada: String, alCerrar: (ControlWifi, String) -> Unit) {
     private val canal = Canal(ip, 6466)
 
     init {
@@ -176,7 +176,7 @@ class ControlWifi(ip: String, esperada: String, alCerrar: (ControlWifi) -> Unit)
         }
         while (!listo) atender()
         Thread {
-            try { while (true) atender() } catch (e: Exception) { canal.cerrar(); alCerrar(this) }
+            try { while (true) atender() } catch (e: Exception) { canal.cerrar(); alCerrar(this, e.message ?: e.javaClass.simpleName) }
         }.start()
     }
 

@@ -28,6 +28,7 @@ class MainActivity : Activity() {
     private lateinit var estado: TextView
     @Volatile private var wifi: ControlWifi? = null
     private var par: Emparejamiento? = null
+    private var enPantalla = false
     private val red = java.util.concurrent.Executors.newSingleThreadExecutor()
     private val datos by lazy { getPreferences(MODE_PRIVATE) }
     private val reloj = Handler(Looper.getMainLooper())
@@ -54,6 +55,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        enPantalla = true
         val ip = datos.getString("ip", null)
         if (wifi == null && ip != null && datos.getBoolean("usarWifi", false)) conectarWifi(ip)
         if (Build.VERSION.SDK_INT >= 31) {
@@ -169,20 +171,43 @@ class MainActivity : Activity() {
     }
 
     private fun conectarWifi(ip: String) {
-        val h = datos.getString("tv_$ip", null) ?: return avisar("Primero toca Emparejar")
+        if (datos.getString("tv_$ip", null) == null) return avisar("Primero toca Emparejar")
         datos.edit().putString("ip", ip).putBoolean("usarWifi", true).apply()
         avisar("Conectando…")
-        enRed {
-            wifi?.cerrar()
-            wifi = ControlWifi(ip, h) { cerrado ->
-                if (wifi === cerrado) { wifi = null; runOnUiThread { avisar("Wifi desconectado") } }
+        enRed { abrir(ip) }
+    }
+
+    // Se llama solo desde el hilo de red.
+    private fun abrir(ip: String): ControlWifi {
+        wifi?.cerrar()
+        wifi = null
+        val nuevo = ControlWifi(ip, datos.getString("tv_$ip", "")!!) { cerrado, motivo ->
+            runOnUiThread {
+                if (wifi === cerrado) {
+                    wifi = null
+                    avisar("Reconectando… ($motivo)")
+                    reloj.postDelayed({
+                        if (enPantalla && wifi == null && datos.getBoolean("usarWifi", false)) conectarWifi(ip)
+                    }, 1500)
+                }
             }
-            runOnUiThread { avisar("Conectado por wifi a $ip") }
         }
+        wifi = nuevo
+        runOnUiThread { avisar("Conectado por wifi a $ip") }
+        return nuevo
     }
 
     private fun porWifi(codigo: Int) {
-        enRed { wifi?.tecla(codigo) ?: runOnUiThread { avisar("Conecta primero por wifi") } }
+        val ip = datos.getString("ip", null) ?: return avisar("Conecta primero por wifi")
+        enRed {
+            try { (wifi ?: abrir(ip)).tecla(codigo) }
+            catch (e: java.io.IOException) { abrir(ip).tecla(codigo) }
+        }
+    }
+
+    override fun onPause() {
+        enPantalla = false
+        super.onPause()
     }
 
     private fun tecla(t: String, codigo: Int) =

@@ -11,6 +11,11 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.view.HapticFeedbackConstants
 import android.view.Gravity
 import android.view.View
 import android.widget.*
@@ -26,10 +31,10 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        estado = TextView(this).apply { textSize = 16f; gravity = Gravity.CENTER; text = "Sin conexión" }
+        estado = TextView(this).apply { textSize = 16f; gravity = Gravity.CENTER; setTextColor(Color.WHITE); setPadding(0, 0, 0, dp(16)); text = "Sin conexión" }
         val raiz = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(32, 96, 32, 32)
+            setPadding(dp(16), dp(40), dp(16), dp(16))
         }
         raiz.addView(estado)
         raiz.addView(fila(boton("Hacer visible") { visible() }, boton("Conectar") { elegir() }))
@@ -39,7 +44,7 @@ class MainActivity : Activity() {
         raiz.addView(fila(media("Atrás", 0x224), media("Inicio", 0x223), media("Menú", 0x40)))
         raiz.addView(fila(media("⏪", 0xB4), media("⏯", 0xCD), media("⏩", 0xB3)))
         raiz.addView(fila(media("Vol −", 0xEA), media("Silencio", 0xE2), media("Vol +", 0xE9)))
-        setContentView(ScrollView(this).apply { addView(raiz) })
+        setContentView(ScrollView(this).apply { setBackgroundColor(Color.parseColor("#141A24")); addView(raiz) })
     }
 
     override fun onResume() {
@@ -116,12 +121,28 @@ class MainActivity : Activity() {
     private fun boton(t: String, accion: () -> Unit) = Button(this).apply {
         text = t
         isAllCaps = false
-        setOnClickListener { accion() }
+        textSize = if (t.length <= 2) 24f else 15f
+        stateListAnimator = null
+        setPadding(0, 0, 0, 0)
+        val principal = t == "OK"
+        setTextColor(Color.parseColor(if (principal) "#141A24" else "#FFFFFF"))
+        val forma = GradientDrawable().apply {
+            setColor(Color.parseColor(if (principal) "#FF9F1C" else "#2B3648"))
+            cornerRadius = dp(if (principal) 36 else 18).toFloat()
+        }
+        background = RippleDrawable(ColorStateList.valueOf(Color.parseColor("#80FF9F1C")), forma, null)
+        setOnClickListener {
+            performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            accion()
+        }
     }
 
     private fun fila(vararg vistas: View?) = LinearLayout(this).apply {
-        for (v in vistas) addView(v ?: Space(context), LinearLayout.LayoutParams(0, 180, 1f))
+        for (v in vistas) addView(v ?: Space(context),
+            LinearLayout.LayoutParams(0, dp(72), 1f).apply { setMargins(dp(5), dp(5), dp(5), dp(5)) })
     }
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     private fun avisar(t: String) { estado.text = t }
 

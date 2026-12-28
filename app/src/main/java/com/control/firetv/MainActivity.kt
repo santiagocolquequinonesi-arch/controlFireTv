@@ -26,6 +26,10 @@ class MainActivity : Activity() {
     private var tv: BluetoothDevice? = null
     private var pidiendo = false
     private lateinit var estado: TextView
+    @Volatile private var wifi: ControlWifi? = null
+    private var par: Emparejamiento? = null
+    private val red = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val datos by lazy { getPreferences(MODE_PRIVATE) }
     private val reloj = Handler(Looper.getMainLooper())
     private val adaptador by lazy { getSystemService(BluetoothManager::class.java).adapter }
 
@@ -38,6 +42,7 @@ class MainActivity : Activity() {
         }
         raiz.addView(estado)
         raiz.addView(fila(boton("Hacer visible") { visible() }, boton("Conectar") { elegir() }))
+        raiz.addView(fila(boton("Wifi (Android TV)") { pedirIp() }, boton("Encender (wifi)") { porWifi(26) }))
         raiz.addView(fila(null, tecla("▲", 0x52), null))
         raiz.addView(fila(tecla("◀", 0x50), tecla("OK", 0x28), tecla("▶", 0x4F)))
         raiz.addView(fila(null, tecla("▼", 0x51), null))
@@ -49,6 +54,8 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        val ip = datos.getString("ip", null)
+        if (wifi == null && ip != null && datos.getBoolean("usarWifi", false)) conectarWifi(ip)
         if (Build.VERSION.SDK_INT >= 31) {
             val faltan = arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_ADVERTISE)
                 .filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
@@ -75,7 +82,7 @@ class MainActivity : Activity() {
 
     private fun registrar(h: BluetoothHidDevice) {
         val sdp = BluetoothHidDeviceAppSdpSettings(
-            "Control Fire TV", "Control remoto", "Control",
+            "Control TV", "Control remoto", "Control",
             BluetoothHidDevice.SUBCLASS1_KEYBOARD, DESCRIPTOR)
         h.registerApp(sdp, null, null, mainExecutor, object : BluetoothHidDevice.Callback() {
             override fun onConnectionStateChanged(device: BluetoothDevice, state: Int) {
@@ -97,19 +104,85 @@ class MainActivity : Activity() {
 
     private fun elegir() {
         val lista = adaptador?.bondedDevices?.toList().orEmpty()
-        if (lista.isEmpty()) return avisar("Primero empareja el Fire TV")
-        AlertDialog.Builder(this).setTitle("Elige tu Fire TV")
+        if (lista.isEmpty()) return avisar("Primero empareja la TV")
+        AlertDialog.Builder(this).setTitle("Elige tu TV")
             .setItems(lista.map { it.name ?: it.address }.toTypedArray()) { _, i ->
+                wifi?.cerrar()
+                wifi = null
+                datos.edit().putBoolean("usarWifi", false).apply()
                 if (hid?.connect(lista[i]) != true) avisar("No se pudo conectar")
             }.show()
     }
 
     private fun enviar(id: Int, pulsar: ByteArray) {
+        if (datos.getBoolean("usarWifi", false)) {
+            val uso = if (id == 1) pulsar[2].toInt() else
+                (pulsar[0].toInt() and 255) or ((pulsar[1].toInt() and 255) shl 8)
+            TECLAS_WIFI[uso]?.let { porWifi(it) }
+            return
+        }
         val h = hid
         val d = tv
-        if (h == null || d == null) return avisar("Conecta primero el Fire TV")
+        if (h == null || d == null) return avisar("Conecta primero la TV")
         h.sendReport(d, id, pulsar)
         reloj.postDelayed({ h.sendReport(d, id, ByteArray(pulsar.size)) }, 40)
+    }
+
+    private fun enRed(accion: () -> Unit) = red.execute {
+        try { accion() } catch (e: Exception) { runOnUiThread { avisar("Error: ${e.message}") } }
+    }
+
+    private fun pedirIp() {
+        val campo = EditText(this).apply {
+            hint = "Ejemplo: 192.168.1.20"
+            setText(datos.getString("ip", ""))
+        }
+        AlertDialog.Builder(this).setTitle("IP de la TV").setView(campo)
+            .setPositiveButton("Emparejar") { _, _ -> emparejar(campo.text.toString().trim()) }
+            .setNeutralButton("Conectar") { _, _ -> conectarWifi(campo.text.toString().trim()) }
+            .show()
+    }
+
+    private fun emparejar(ip: String) {
+        avisar("Buscando la TV…")
+        enRed {
+            val e = Emparejamiento(ip)
+            e.iniciar()
+            par = e
+            runOnUiThread { pedirCodigo(ip) }
+        }
+    }
+
+    private fun pedirCodigo(ip: String) {
+        val campo = EditText(this)
+        AlertDialog.Builder(this).setTitle("Código que muestra la TV").setView(campo)
+            .setCancelable(false)
+            .setPositiveButton("Aceptar") { _, _ ->
+                val codigo = campo.text.toString().trim()
+                enRed {
+                    val h = par!!.terminar(codigo)
+                    datos.edit().putString("tv_$ip", h).apply()
+                    runOnUiThread { conectarWifi(ip) }
+                }
+            }
+            .setNegativeButton("Cancelar", null).show()
+    }
+
+    private fun conectarWifi(ip: String) {
+        val h = datos.getString("tv_$ip", null) ?: return avisar("Primero toca Emparejar")
+        datos.edit().putString("ip", ip).putBoolean("usarWifi", true).apply()
+        avisar("Conectando…")
+        enRed {
+            wifi?.cerrar()
+            wifi = ControlWifi(ip, h) { cerrado ->
+                if (wifi === cerrado) { wifi = null; runOnUiThread { avisar("Wifi desconectado") } }
+            }
+            runOnUiThread { avisar("Conectado por wifi a $ip") }
+        }
+    }
+
+    private fun porWifi(codigo: Int) {
+        enRed { wifi?.tecla(codigo) ?: runOnUiThread { avisar("Conecta primero por wifi") } }
     }
 
     private fun tecla(t: String, codigo: Int) =
@@ -153,10 +226,15 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         hid?.let { it.unregisterApp(); adaptador?.closeProfileProxy(BluetoothProfile.HID_DEVICE, it) }
+        wifi?.cerrar()
         super.onDestroy()
     }
 
     companion object {
+        private val TECLAS_WIFI = mapOf(
+            0x52 to 19, 0x51 to 20, 0x50 to 21, 0x4F to 22, 0x28 to 23,
+            0x224 to 4, 0x223 to 3, 0x40 to 82, 0xB4 to 89, 0xCD to 85, 0xB3 to 90,
+            0xEA to 25, 0xE2 to 164, 0xE9 to 24)
         private val DESCRIPTOR = intArrayOf(
             // teclado (informe 1)
             0x05,0x01,0x09,0x06,0xA1,0x01,0x85,0x01,0x05,0x07,0x19,0xE0,0x29,0xE7,0x15,0x00,

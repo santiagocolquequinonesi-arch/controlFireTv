@@ -59,7 +59,7 @@ class MainActivity : Activity() {
         raiz.addView(fila(media("Atrás", 0x224), media("Inicio", 0x223), media("Menú", 0x40)))
         raiz.addView(fila(media("⏪", 0xB4), media("⏯", 0xCD), media("⏩", 0xB3)))
         raiz.addView(fila(media("Vol −", 0xEA), media("Silencio", 0xE2), media("Vol +", 0xE9)))
-        raiz.addView(fila(boton("⌨ Teclado (desliza hacia arriba)") { teclado() }))
+        raiz.addView(fila(boton("Panel táctil ↓") { panelTactil() }, boton("⌨ Teclado ↑") { teclado() }))
         pantalla = ScrollView(this).apply { setBackgroundColor(Color.parseColor("#141A24")); addView(raiz) }
         setContentView(pantalla)
     }

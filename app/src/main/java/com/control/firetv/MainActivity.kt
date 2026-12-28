@@ -19,6 +19,12 @@ import android.view.HapticFeedbackConstants
 import android.view.Gravity
 import android.view.View
 import android.widget.*
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
+import android.view.MotionEvent
+import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
 
 @SuppressLint("MissingPermission")
 class MainActivity : Activity() {
@@ -29,6 +35,9 @@ class MainActivity : Activity() {
     @Volatile private var wifi: ControlWifi? = null
     private var par: Emparejamiento? = null
     private var enPantalla = false
+    private lateinit var pantalla: ScrollView
+    private var inicioX = 0f
+    private var inicioY = 0f
     private val red = java.util.concurrent.Executors.newSingleThreadExecutor()
     private val datos by lazy { getPreferences(MODE_PRIVATE) }
     private val reloj = Handler(Looper.getMainLooper())
@@ -50,7 +59,91 @@ class MainActivity : Activity() {
         raiz.addView(fila(media("Atrás", 0x224), media("Inicio", 0x223), media("Menú", 0x40)))
         raiz.addView(fila(media("⏪", 0xB4), media("⏯", 0xCD), media("⏩", 0xB3)))
         raiz.addView(fila(media("Vol −", 0xEA), media("Silencio", 0xE2), media("Vol +", 0xE9)))
-        setContentView(ScrollView(this).apply { setBackgroundColor(Color.parseColor("#141A24")); addView(raiz) })
+        raiz.addView(fila(boton("⌨ Teclado (desliza hacia arriba)") { teclado() }))
+        pantalla = ScrollView(this).apply { setBackgroundColor(Color.parseColor("#141A24")); addView(raiz) }
+        setContentView(pantalla)
+    }
+
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        if (e.action == MotionEvent.ACTION_DOWN) { inicioX = e.x; inicioY = e.y }
+        if (e.action == MotionEvent.ACTION_UP) {
+            val subida = inicioY - e.y
+            if (subida > dp(120) && subida > 2 * Math.abs(e.x - inicioX) && !pantalla.canScrollVertically(1)) {
+                e.action = MotionEvent.ACTION_CANCEL
+                super.dispatchTouchEvent(e)
+                teclado()
+                return true
+            }
+        }
+        return super.dispatchTouchEvent(e)
+    }
+
+    private fun limpiar(t: String) = java.text.Normalizer.normalize(t.lowercase(), java.text.Normalizer.Form.NFD)
+        .filter { it in 'a'..'z' || it in '0'..'9' || it in " .,-" }
+
+    private fun teclado() {
+        var enviado = ""
+        val campo = EditText(this).apply {
+            hint = "Escribe lo que quieres buscar"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+            imeOptions = EditorInfo.IME_ACTION_SEARCH
+        }
+        campo.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: Editable) {
+                val nuevo = limpiar(s.toString())
+                val igual = enviado.commonPrefixWith(nuevo).length
+                repeat(enviado.length - igual) { escribir('\b') }
+                nuevo.substring(igual).forEach { escribir(it) }
+                enviado = nuevo
+            }
+        })
+        val dialogo = AlertDialog.Builder(this).setTitle("Teclado").setView(campo)
+            .setPositiveButton("Buscar") { _, _ -> escribir('\n') }
+            .setNegativeButton("Cerrar", null).create()
+        campo.setOnEditorActionListener { _, _, _ -> escribir('\n'); dialogo.dismiss(); true }
+        dialogo.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+        dialogo.show()
+        campo.requestFocus()
+    }
+
+    // Envía un carácter, en orden, por wifi o Bluetooth.
+    private fun escribir(c: Char) {
+        if (datos.getBoolean("usarWifi", false)) {
+            porWifi(when (c) {
+                in 'a'..'z' -> 29 + (c - 'a')
+                in '0'..'9' -> 7 + (c - '0')
+                ' ' -> 62
+                '.' -> 56
+                ',' -> 55
+                '-' -> 69
+                '\b' -> 67
+                else -> 66
+            })
+            enRed { Thread.sleep(30) }
+            return
+        }
+        val h = hid
+        val d = tv
+        if (h == null || d == null) return avisar("Conecta primero la TV")
+        val codigo = when (c) {
+            in 'a'..'z' -> 0x04 + (c - 'a')
+            in '1'..'9' -> 0x1E + (c - '1')
+            '0' -> 0x27
+            ' ' -> 0x2C
+            '.' -> 0x37
+            ',' -> 0x36
+            '-' -> 0x2D
+            '\b' -> 0x2A
+            else -> 0x28
+        }
+        red.execute {
+            h.sendReport(d, 1, ByteArray(8).also { it[2] = codigo.toByte() })
+            Thread.sleep(20)
+            h.sendReport(d, 1, ByteArray(8))
+            Thread.sleep(20)
+        }
     }
 
     override fun onResume() {

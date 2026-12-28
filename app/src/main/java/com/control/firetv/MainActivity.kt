@@ -45,11 +45,24 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        estado = TextView(this).apply { textSize = 16f; gravity = Gravity.CENTER; setTextColor(Color.WHITE); setPadding(0, 0, 0, dp(16)); text = "Sin conexión" }
+        construir("Sin conexión")
+    }
+
+    // Fondo, botones y texto de cada tema.
+    private val colores: IntArray
+        get() = TEMAS[datos.getInt("tema", 0) % TEMAS.size].map { Color.parseColor(it) }.toIntArray()
+
+    private fun construir(mensaje: String) {
+        estado = TextView(this).apply { textSize = 16f; gravity = Gravity.CENTER; setTextColor(colores[2]); setPadding(0, 0, 0, dp(16)); text = mensaje }
         val raiz = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(40), dp(16), dp(16))
         }
+        val tema = boton("Cambiar tema") {
+            datos.edit().putInt("tema", (datos.getInt("tema", 0) + 1) % TEMAS.size).apply()
+            construir(estado.text.toString())
+        }.apply { textSize = 12f; minHeight = 0; minimumHeight = 0; setPadding(dp(12), 0, dp(12), 0) }
+        raiz.addView(tema, LinearLayout.LayoutParams(-2, dp(36)).apply { gravity = Gravity.END })
         raiz.addView(estado)
         raiz.addView(fila(boton("Hacer visible") { visible() }, boton("Conectar") { elegir() }))
         raiz.addView(fila(boton("Wifi (Android TV)") { pedirIp() }, boton("Encender (wifi)") { porWifi(26) }))
@@ -60,7 +73,7 @@ class MainActivity : Activity() {
         raiz.addView(fila(media("⏪", 0xB4), media("⏯", 0xCD), media("⏩", 0xB3)))
         raiz.addView(fila(media("Vol −", 0xEA), media("Silencio", 0xE2), media("Vol +", 0xE9)))
         raiz.addView(fila(boton("Panel táctil ↓") { panelTactil() }, boton("⌨ Teclado ↑") { teclado() }))
-        pantalla = ScrollView(this).apply { setBackgroundColor(Color.parseColor("#141A24")); addView(raiz) }
+        pantalla = ScrollView(this).apply { setBackgroundColor(colores[0]); addView(raiz) }
         setContentView(pantalla)
     }
 
@@ -98,9 +111,9 @@ class MainActivity : Activity() {
             text = "Desliza para moverte\nToca para OK"
             textSize = 18f
             gravity = Gravity.CENTER
-            setTextColor(Color.parseColor("#9AA5B8"))
+            setTextColor(colores[2])
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#2B3648"))
+                setColor(colores[1])
                 cornerRadius = dp(24).toFloat()
             }
         }
@@ -122,7 +135,7 @@ class MainActivity : Activity() {
         }
         val raiz = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#141A24"))
+            setBackgroundColor(colores[0])
             setPadding(dp(16), dp(32), dp(16), dp(16))
         }
         raiz.addView(zona, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -374,9 +387,9 @@ class MainActivity : Activity() {
         stateListAnimator = null
         setPadding(0, 0, 0, 0)
         val principal = t == "OK"
-        setTextColor(Color.parseColor(if (principal) "#141A24" else "#FFFFFF"))
+        setTextColor(if (principal) Color.parseColor("#141A24") else colores[2])
         val forma = GradientDrawable().apply {
-            setColor(Color.parseColor(if (principal) "#FF9F1C" else "#2B3648"))
+            setColor(if (principal) Color.parseColor("#FF9F1C") else colores[1])
             cornerRadius = dp(if (principal) 36 else 18).toFloat()
         }
         background = RippleDrawable(ColorStateList.valueOf(Color.parseColor("#80FF9F1C")), forma, null)
@@ -407,6 +420,10 @@ class MainActivity : Activity() {
     }
 
     companion object {
+        private val TEMAS = listOf(
+            listOf("#141A24", "#2B3648", "#FFFFFF"),  // oscuro
+            listOf("#F2F4F7", "#D8DEE9", "#141A24"),  // claro
+            listOf("#000000", "#14361F", "#7CFF9B"))  // negro y verde
         private val TECLAS_WIFI = mapOf(
             0x52 to 19, 0x51 to 20, 0x50 to 21, 0x4F to 22, 0x28 to 23,
             0x224 to 4, 0x223 to 3, 0x40 to 82, 0xB4 to 89, 0xCD to 85, 0xB3 to 90,
